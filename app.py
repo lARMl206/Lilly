@@ -1,4 +1,4 @@
-import base64, json, requests
+import base64, json, re, requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -43,9 +43,19 @@ def save(name, history):
         data["sha"] = old["sha"]
     requests.put(f"{URL}/{name}", headers=HEAD, json=data, timeout=20).raise_for_status()
 
+def make_name(first_message):
+    now = datetime.now(ZoneInfo("Asia/Riyadh")).strftime("%Y-%m-%d_%H-%M-%S")
+    words = re.sub(r"[^\w\s-]", "", first_message).split()
+    title = " ".join(words[:5])[:40] or "محادثة"
+    return f"{now}__{title}.json"
+
+def label(name):
+    if "__" in name:
+        return name[:-5].split("__", 1)[1] + " · " + name[5:10]
+    return name[:16].replace("_", " ")
+
 def new_chat():
-    now = datetime.now(ZoneInfo("Asia/Riyadh"))
-    st.session_state.chat_id = now.strftime("%Y-%m-%d_%H-%M-%S.json")
+    st.session_state.chat_id = None
     st.session_state.history = []
     st.session_state.pick = None
 
@@ -55,6 +65,14 @@ def open_chat():
         file = get("/" + name)
         st.session_state.history = json.loads(base64.b64decode(file["content"]))
         st.session_state.chat_id = name
+
+def delete_chat():
+    name = st.session_state.chat_id
+    old = get("/" + name)
+    if old:
+        data = {"message": "delete chat", "sha": old["sha"]}
+        requests.delete(f"{URL}/{name}", headers=HEAD, json=data, timeout=20).raise_for_status()
+    new_chat()
 
 if "client" not in st.session_state:
     st.session_state.client = genai.Client(
@@ -69,7 +87,11 @@ with st.sidebar:
     st.button("محادثة جديدة", on_click=new_chat)
     names = sorted([f["name"] for f in get() or []], reverse=True)
     st.selectbox("المحادثات السابقة", names, index=None, key="pick",
-                 on_change=open_chat, format_func=lambda n: n[:16].replace("_", " "))
+                 on_change=open_chat, format_func=label)
+    if st.session_state.chat_id:
+        with st.popover("🗑️ حذف المحادثة الحالية"):
+            st.write("هل أنت متأكد؟")
+            st.button("نعم، احذفها", on_click=delete_chat)
 
 for role, text in st.session_state.history:
     st.chat_message(role).write(text)
@@ -108,8 +130,13 @@ if message := st.chat_input("اكتب إلى Lilly"):
 
         if reply:
             st.session_state.history += [("user", message), ("assistant", reply)]
+            is_new = st.session_state.chat_id is None
+            name = st.session_state.chat_id or make_name(message)
             try:
-                save(st.session_state.chat_id, st.session_state.history)
+                save(name, st.session_state.history)
+                st.session_state.chat_id = name
+                if is_new:
+                    st.rerun()
             except requests.RequestException:
                 st.warning("لم تُحفظ المحادثة، تأكد من GH_TOKEN و GH_REPO.")
         else:
