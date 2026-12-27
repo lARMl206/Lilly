@@ -1,3 +1,6 @@
+import base64, json, requests
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import streamlit as st
 from google import genai
 from google.genai import types, errors
@@ -7,32 +10,71 @@ PERSONALITY = """
 طباعك: مرحة، هادئة، ذكية، مشجعة، واضحة، صريحة.
 ردّي دائماً بلغة آخر رسالة من المستخدم: إذا كتب بالعربية فردّي بالعربية، وإذا كتب بالإنجليزية فردّي بالإنجليزية.
 """
-
 MODELS = ["gemini-helium", "gemini-3.8-flash"]
 
 st.title("Lilly")
+st.markdown("""
+<style>
+[data-testid="stChatMessage"] {border-radius: 18px; padding: 14px;}
+[data-testid="stChatMessage"] p {unicode-bidi: plaintext; text-align: start;}
+h1 {text-align: center; color: #b388ff;}
+</style>
+""", unsafe_allow_html=True)
 
 if st.text_input("كلمة المرور", type="password") != st.secrets["PASSWORD"]:
     st.stop()
 
+URL = f"https://api.github.com/repos/{st.secrets['GH_REPO']}/contents/chats"
+HEAD = {"Authorization": f"Bearer {st.secrets['GH_TOKEN']}"}
+
+def get(path=""):
+    r = requests.get(URL + path, headers=HEAD, timeout=20)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()
+
+def save(name, history):
+    old = get("/" + name)
+    text = json.dumps(history, ensure_ascii=False)
+    data = {"message": "save chat", "content": base64.b64encode(text.encode()).decode()}
+    if old:
+        data["sha"] = old["sha"]
+    requests.put(f"{URL}/{name}", headers=HEAD, json=data, timeout=20).raise_for_status()
+
+def new_chat():
+    now = datetime.now(ZoneInfo("Asia/Riyadh"))
+    st.session_state.chat_id = now.strftime("%Y-%m-%d_%H-%M-%S.json")
+    st.session_state.history = []
+    st.session_state.pick = None
+
+def open_chat():
+    name = st.session_state.pick
+    if name:
+        file = get("/" + name)
+        st.session_state.history = json.loads(base64.b64decode(file["content"]))
+        st.session_state.chat_id = name
+
 if "client" not in st.session_state:
     st.session_state.client = genai.Client(api_key=st.secrets["API_KEY"])
-    st.session_state.history = []
+    new_chat()
+
+with st.sidebar:
+    st.button("محادثة جديدة", on_click=new_chat)
+    names = sorted([f["name"] for f in get() or []], reverse=True)
+    st.selectbox("المحادثات السابقة", names, index=None, key="pick",
+                 on_change=open_chat, format_func=lambda n: n[:16].replace("_", " "))
 
 for role, text in st.session_state.history:
     st.chat_message(role).write(text)
 
 if message := st.chat_input("اكتب إلى Lilly"):
     st.chat_message("user").write(message)
-
     past = [
-        types.Content(
-            role="user" if role == "user" else "model",
-            parts=[types.Part(text=text)],
-        )
+        types.Content(role="user" if role == "user" else "model",
+                      parts=[types.Part(text=text)])
         for role, text in st.session_state.history
     ]
-
     with st.chat_message("assistant"):
         box = st.empty()
         reply = ""
@@ -60,5 +102,9 @@ if message := st.chat_input("اكتب إلى Lilly"):
 
         if reply:
             st.session_state.history += [("user", message), ("assistant", reply)]
+            try:
+                save(st.session_state.chat_id, st.session_state.history)
+            except requests.RequestException:
+                st.warning("لم تُحفظ المحادثة، تأكد من GH_TOKEN و GH_REPO.")
         else:
             box.write("لم أستطع الرد الآن، حاول بعد قليل.")
