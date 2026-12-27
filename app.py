@@ -11,7 +11,7 @@ PERSONALITY = """
 ردّي دائماً بلغة آخر رسالة من المستخدم: إذا كتب بالعربية فردّي بالعربية، وإذا كتب بالإنجليزية فردّي بالإنجليزية.
 اجعلي ردودك مختصرة، إلا إذا طلب المستخدم التفصيل.
 """
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium"]
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-helium"]
 
 st.title("Lilly")
 st.markdown("""
