@@ -50,17 +50,17 @@ def save(path, obj):
     requests.put(API + path, headers=HEAD, json=data, timeout=20).raise_for_status()
 
 def remove(path):
-    old = get(path)
-    if old:
+    import time
+    for attempt in range(5):
+        old = get(path)
+        if not old:
+            return
         data = {"message": "delete", "sha": old["sha"]}
-        requests.delete(API + path, headers=HEAD, json=data, timeout=20).raise_for_status()
-
-def make_name(first_message):
-    now = datetime.now(ZoneInfo("Asia/Riyadh")).strftime("%Y-%m-%d_%H-%M-%S")
-    words = re.sub(r"[^\w\s-]", "", first_message).split()
-    title = " ".join(words[:5])[:40] or "محادثة"
-    return f"{now}__{title}.json"
-
+        r = requests.delete(API + path, headers=HEAD, json=data, timeout=20)
+        if r.ok or r.status_code == 404:
+            return
+        time.sleep(attempt + 1)
+    r.raise_for_status()
 def label(name):
     if "__" in name:
         return name[:-5].split("__", 1)[1] + " · " + name[5:10]
