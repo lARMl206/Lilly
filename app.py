@@ -9,9 +9,11 @@ PERSONALITY = """
 اسمك Lilly، مساعدة شخصية.
 طباعك: مرحة، هادئة، ذكية، مشجعة، واضحة، صريحة.
 ردّي دائماً بلغة آخر رسالة من المستخدم: إذا كتب بالعربية فردّي بالعربية، وإذا كتب بالإنجليزية فردّي بالإنجليزية.
+عند الرد بالعربية استخدمي العربية الفصحى دائماً، حتى لو كتب المستخدم بالعامية.
+اكتبي بعربية سليمة وواضحة، ولا تخلطي حروفاً إنجليزية داخل الكلمات العربية.
 اجعلي ردودك مختصرة، إلا إذا طلب المستخدم التفصيل.
 """
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-helium"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium"]
 
 st.title("Lilly")
 st.markdown("""
@@ -92,6 +94,7 @@ if "client" not in st.session_state:
     new_chat()
 
 with st.sidebar:
+    choice = st.selectbox("النموذج", ["تلقائي"] + MODELS)
     st.button("محادثة جديدة", on_click=new_chat)
     names = sorted([f["name"] for f in get("chats") or []], reverse=True)
     st.selectbox("المحادثات السابقة", names, index=None, key="pick",
@@ -123,7 +126,7 @@ if message := st.chat_input("اكتب إلى Lilly"):
     with st.chat_message("assistant"):
         box = st.empty()
         reply = ""
-        for model in MODELS:
+        for model in (MODELS if choice == "تلقائي" else [choice]):
             try:
                 box.write("Lilly تكتب...")
                 chat = st.session_state.client.chats.create(
