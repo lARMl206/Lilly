@@ -123,6 +123,9 @@ if message := st.chat_input("اكتب إلى Lilly"):
         system += "\nرسائل سابقة من المستخدم، استخدميها كمعلومات عنه، والأحدث هو المعتمد:\n"
         system += "\n".join("- " + m for m in memory)
 
+    lang = "العربية الفصحى" if re.search("[\u0600-\u06FF]", message) else "English"
+    system += f"\nلغة هذا الرد يجب أن تكون: {lang}. هذه القاعدة أهم من لغة الرسائل السابقة."
+
     with st.chat_message("assistant"):
         box = st.empty()
         reply = ""
