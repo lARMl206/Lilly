@@ -1,4 +1,4 @@
-import base64, json, re, requests
+import base64, json, re, time, requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -12,6 +12,12 @@ PERSONALITY = """
 عند الرد بالعربية استخدمي العربية الفصحى دائماً، حتى لو كتب المستخدم بالعامية.
 اكتبي بعربية سليمة وواضحة، ولا تخلطي حروفاً إنجليزية داخل الكلمات العربية.
 اجعلي ردودك مختصرة، إلا إذا طلب المستخدم التفصيل.
+"""
+MEMORY_RULE = """
+فيما يلي رسائل قديمة من المستخدم. هي ذاكرة صامتة:
+لا تذكري شيئاً منها من تلقاء نفسك. استخدميها فقط إذا سألك عنها، أو طلب منك ذلك،
+أو كانت ضرورية لفهم كلامه الحالي. التحية تُرد بتحية بسيطة دون ذكر اهتماماته.
+لا تقولي إنك ترجعين إلى ذاكرة أو رسائل سابقة، وتحدثي بشكل طبيعي. الأحدث هو المعتمد.
 """
 MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium"]
 
@@ -50,7 +56,6 @@ def save(path, obj):
     requests.put(API + path, headers=HEAD, json=data, timeout=20).raise_for_status()
 
 def remove(path):
-    import time
     for attempt in range(5):
         old = get(path)
         if not old:
@@ -61,6 +66,13 @@ def remove(path):
             return
         time.sleep(attempt + 1)
     r.raise_for_status()
+
+def make_name(first_message):
+    now = datetime.now(ZoneInfo("Asia/Riyadh")).strftime("%Y-%m-%d_%H-%M-%S")
+    words = re.sub(r"[^\w\s-]", "", first_message).split()
+    title = " ".join(words[:5])[:40] or "محادثة"
+    return f"{now}__{title}.json"
+
 def label(name):
     if "__" in name:
         return name[:-5].split("__", 1)[1] + " · " + name[5:10]
@@ -132,8 +144,7 @@ if message := st.chat_input("اكتب إلى Lilly"):
     memory = load("memory.json", [])
     system = PERSONALITY
     if memory:
-        system += "\nرسائل سابقة من المستخدم، استخدميها كمعلومات عنه، والأحدث هو المعتمد:\n"
-        system += "\n".join("- " + m for m in memory)
+        system += MEMORY_RULE + "\n".join("- " + m for m in memory)
 
     lang = "العربية الفصحى" if re.search("[\u0600-\u06FF]", message) else "English"
     system += f"\nلغة هذا الرد يجب أن تكون: {lang}. هذه القاعدة أهم من لغة الرسائل السابقة."
