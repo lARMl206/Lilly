@@ -77,9 +77,18 @@ def open_chat():
         st.session_state.history = load("chats/" + name, [])
         st.session_state.chat_id = name
 
-def delete_chat():
-    remove("chats/" + st.session_state.chat_id)
-    new_chat()
+def select_all(names):
+    st.session_state.to_delete = names
+
+def delete_selected():
+    selected = st.session_state.to_delete
+    for name in selected:
+        remove("chats/" + name)
+    if st.session_state.chat_id in selected:
+        new_chat()
+    st.session_state.pick = None
+    st.session_state.to_delete = []
+    st.session_state.sure = False
 
 def clear_memory():
     remove("memory.json")
@@ -99,10 +108,13 @@ with st.sidebar:
     names = sorted([f["name"] for f in get("chats") or []], reverse=True)
     st.selectbox("المحادثات السابقة", names, index=None, key="pick",
                  on_change=open_chat, format_func=label)
-    if st.session_state.chat_id:
-        with st.popover("🗑️ حذف المحادثة الحالية"):
-            st.write("هل أنت متأكد؟")
-            st.button("نعم، احذفها", on_click=delete_chat)
+    with st.popover("🗑️ حذف محادثات"):
+        st.button("تحديد الكل", on_click=select_all, args=(names,))
+        selected = st.multiselect("اختر المحادثات", names,
+                                  key="to_delete", format_func=label)
+        sure = st.checkbox("أنا متأكد من الحذف", key="sure")
+        st.button("احذف المحدد", on_click=delete_selected,
+                  disabled=not (selected and sure))
     with st.popover("🧠 مسح الذاكرة"):
         st.write("ستنسى Lilly ما أخبرتها به سابقاً.")
         st.button("نعم، امسحها", on_click=clear_memory)
