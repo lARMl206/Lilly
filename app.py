@@ -25,23 +25,33 @@ h1 {text-align: center; color: #b388ff;}
 if st.text_input("كلمة المرور", type="password") != st.secrets["PASSWORD"]:
     st.stop()
 
-URL = f"https://api.github.com/repos/{st.secrets['GH_REPO']}/contents/chats"
+API = f"https://api.github.com/repos/{st.secrets['GH_REPO']}/contents/"
 HEAD = {"Authorization": f"Bearer {st.secrets['GH_TOKEN']}"}
 
-def get(path=""):
-    r = requests.get(URL + path, headers=HEAD, timeout=20)
+def get(path):
+    r = requests.get(API + path, headers=HEAD, timeout=20)
     if r.status_code == 404:
         return None
     r.raise_for_status()
     return r.json()
 
-def save(name, history):
-    old = get("/" + name)
-    text = json.dumps(history, ensure_ascii=False)
-    data = {"message": "save chat", "content": base64.b64encode(text.encode()).decode()}
+def load(path, default):
+    f = get(path)
+    return json.loads(base64.b64decode(f["content"])) if f else default
+
+def save(path, obj):
+    old = get(path)
+    text = json.dumps(obj, ensure_ascii=False)
+    data = {"message": "save", "content": base64.b64encode(text.encode()).decode()}
     if old:
         data["sha"] = old["sha"]
-    requests.put(f"{URL}/{name}", headers=HEAD, json=data, timeout=20).raise_for_status()
+    requests.put(API + path, headers=HEAD, json=data, timeout=20).raise_for_status()
+
+def remove(path):
+    old = get(path)
+    if old:
+        data = {"message": "delete", "sha": old["sha"]}
+        requests.delete(API + path, headers=HEAD, json=data, timeout=20).raise_for_status()
 
 def make_name(first_message):
     now = datetime.now(ZoneInfo("Asia/Riyadh")).strftime("%Y-%m-%d_%H-%M-%S")
@@ -62,17 +72,15 @@ def new_chat():
 def open_chat():
     name = st.session_state.pick
     if name:
-        file = get("/" + name)
-        st.session_state.history = json.loads(base64.b64decode(file["content"]))
+        st.session_state.history = load("chats/" + name, [])
         st.session_state.chat_id = name
 
 def delete_chat():
-    name = st.session_state.chat_id
-    old = get("/" + name)
-    if old:
-        data = {"message": "delete chat", "sha": old["sha"]}
-        requests.delete(f"{URL}/{name}", headers=HEAD, json=data, timeout=20).raise_for_status()
+    remove("chats/" + st.session_state.chat_id)
     new_chat()
+
+def clear_memory():
+    remove("memory.json")
 
 if "client" not in st.session_state:
     st.session_state.client = genai.Client(
@@ -85,13 +93,16 @@ if "client" not in st.session_state:
 
 with st.sidebar:
     st.button("محادثة جديدة", on_click=new_chat)
-    names = sorted([f["name"] for f in get() or []], reverse=True)
+    names = sorted([f["name"] for f in get("chats") or []], reverse=True)
     st.selectbox("المحادثات السابقة", names, index=None, key="pick",
                  on_change=open_chat, format_func=label)
     if st.session_state.chat_id:
         with st.popover("🗑️ حذف المحادثة الحالية"):
             st.write("هل أنت متأكد؟")
             st.button("نعم، احذفها", on_click=delete_chat)
+    with st.popover("🧠 مسح الذاكرة"):
+        st.write("ستنسى Lilly ما أخبرتها به سابقاً.")
+        st.button("نعم، امسحها", on_click=clear_memory)
 
 for role, text in st.session_state.history:
     st.chat_message(role).write(text)
@@ -103,6 +114,12 @@ if message := st.chat_input("اكتب إلى Lilly"):
                       parts=[types.Part(text=text)])
         for role, text in st.session_state.history
     ]
+    memory = load("memory.json", [])
+    system = PERSONALITY
+    if memory:
+        system += "\nرسائل سابقة من المستخدم، استخدميها كمعلومات عنه، والأحدث هو المعتمد:\n"
+        system += "\n".join("- " + m for m in memory)
+
     with st.chat_message("assistant"):
         box = st.empty()
         reply = ""
@@ -113,7 +130,7 @@ if message := st.chat_input("اكتب إلى Lilly"):
                     model=model,
                     history=past,
                     config=types.GenerateContentConfig(
-                        system_instruction=PERSONALITY,
+                        system_instruction=system,
                         thinking_config=types.ThinkingConfig(thinking_level="low"),
                     ),
                 )
@@ -133,8 +150,9 @@ if message := st.chat_input("اكتب إلى Lilly"):
             is_new = st.session_state.chat_id is None
             name = st.session_state.chat_id or make_name(message)
             try:
-                save(name, st.session_state.history)
+                save("chats/" + name, st.session_state.history)
                 st.session_state.chat_id = name
+                save("memory.json", (memory + [message[:300]])[-200:])
                 if is_new:
                     st.rerun()
             except requests.RequestException:
